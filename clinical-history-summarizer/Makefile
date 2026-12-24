@@ -1,4 +1,4 @@
-.PHONY: test run-backend run-frontend generate-cases setup
+.PHONY: benchmark test run-backend run-frontend generate-cases setup
 
 # Run the evaluation scripts against our test cases
 test:
@@ -25,3 +25,9 @@ setup:
 	python3 -m venv .venv
 	.venv/bin/pip install -r requirements.txt
 	cd frontend && npm install
+
+# Offline checks, then score extraction on the labelled notes
+benchmark:
+	.venv/bin/python scripts/benchmark.py
+	.venv/bin/python -m unittest discover -s tests
+	.venv/bin/python scripts/benchmark_extraction.py --run

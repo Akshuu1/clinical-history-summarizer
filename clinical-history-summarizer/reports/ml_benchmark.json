@@ -1,0 +1,29 @@
+{
+  "assertion_dev": {
+    "n": 28,
+    "accuracy": 0.9642857142857143,
+    "macro_f1": 0.9580952380952381,
+    "misses": [
+      "expected present, got family: No fever but has a [cough] for a week."
+    ]
+  },
+  "assertion_test": {
+    "n": 36,
+    "accuracy": 0.9166666666666666,
+    "macro_f1": 0.926029526029526,
+    "misses": [
+      "expected present, got absent: Without medication her [blood pressure] stays high.",
+      "expected present, got absent: Not sleeping well because of [cough].",
+      "expected possible, got historical: Likely [viral fever], await reports."
+    ]
+  },
+  "claim_verification": {
+    "n": 40,
+    "accuracy": 1.0,
+    "wrong_claims": 21,
+    "wrong_claims_accepted": 0,
+    "wrong_claims_accepted_by_quote_match": 21,
+    "correct_claims_accepted": 1.0,
+    "misses": []
+  }
+}

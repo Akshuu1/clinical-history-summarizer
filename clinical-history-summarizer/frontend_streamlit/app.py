@@ -14,6 +14,7 @@ Run:
     streamlit run frontend/app.py
 """
 
+import html as html_lib
 import json
 import os
 import pathlib
@@ -245,7 +246,17 @@ if extract_btn:
             st.error(f"Connection error: {e}")
             st.stop()
 
-    summary: dict = data["summary"]
+    # Model and note text goes into raw HTML below, so escape every string first.
+    def _escape(value):
+        if isinstance(value, str):
+            return html_lib.escape(value)
+        if isinstance(value, list):
+            return [_escape(v) for v in value]
+        if isinstance(value, dict):
+            return {k: _escape(v) for k, v in value.items()}
+        return value
+
+    summary: dict = _escape(data["summary"])
     stats: dict = data["summary_stats"]
     unverified: set = set(summary.get("unverified_fields", []))
     cited_lines = collect_cited_lines(summary)
@@ -286,7 +297,7 @@ if extract_btn:
             st.markdown(
                 f'<div style="background:#0d2137; border-left: 4px solid #42a5f5; '
                 f'padding: 14px 18px; border-radius: 6px; font-size: 0.97em; line-height: 1.7">'
-                f'{data["patient_friendly_summary"]}'
+                f'{html_lib.escape(data["patient_friendly_summary"])}'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -333,11 +344,11 @@ if extract_btn:
 
         # ── Active Problems ──────────────────────────────────────────────────
         html.append(section("Active Problems"))
-        problems = summary.get("active_problems", [])
-        sources  = summary.get("active_problems_sources", [])
+        problems = summary.get("documented_conditions", [])
+        sources  = summary.get("documented_conditions_sources", [])
         if problems:
             for i, prob in enumerate(problems):
-                key = f"active_problems[{i}]"
+                key = f"documented_conditions[{i}]"
                 is_unv = key in unverified
                 src_obj = sources[i] if i < len(sources) else None
                 row = f"• {prob}"

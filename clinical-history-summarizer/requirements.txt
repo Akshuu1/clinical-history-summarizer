@@ -10,3 +10,6 @@ streamlit>=1.65.0
 requests>=2.31.0
 google-genai>=1.0.0
 rich>=13.0.0
+numpy>=1.26
+pypdf>=4.0
+python-multipart>=0.0.9

@@ -33,8 +33,7 @@ from rich.table import Table
 
 load_dotenv()
 
-from app.services.extractor import extract_summary_raw
-from app.services.validator import validate_source_references
+from app.services.extractor import extract_summary_with_sources
 
 console = Console()
 
@@ -79,11 +78,7 @@ def run_case(case_file: Path) -> dict:
     gold = case_data.get("gold_summary", {})
 
     start = time.time()
-    raw_summary, normalised_lines = extract_summary_raw(
-        patient_id=case_name,
-        raw_notes=raw_notes,
-    )
-    verified = validate_summary(raw_summary, normalised_lines)
+    verified, _ = extract_summary_with_sources(raw_notes=raw_notes, patient_id=case_name)
     elapsed = time.time() - start
 
     # Extract predicted values (Updated schema fields)

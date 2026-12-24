@@ -13,6 +13,10 @@ Features:
 from __future__ import annotations
 import re
 from dataclasses import dataclass, field
+from typing import Any
+
+from app.ml.context import is_asserted
+from app.ml.lexicon import canonical
 
 # ── Urgency scoring keywords ──────────────────────────────────────────────────
 # (keyword_in_complaint_or_symptoms, urgency_level_contribution, reason)
@@ -65,7 +69,6 @@ _URGENCY_SIGNALS = [
 
     # Troponin abnormality
     ("troponin", 4, "Troponin result present — serial testing and cardiac monitoring"),
-    ("high", 3, "Abnormal value flagged"),
 
     # General urgency modifiers (lower weight)
     ("syncope", 3, "Syncope — rule out arrhythmia, orthostatic, cardiac cause"),
@@ -179,11 +182,12 @@ class CDSReport:
 def _n(t: Any) -> str:
     return re.sub(r"\s+", " ", str(t or "").lower().strip())
 
-def _any_match(text: str, kw: str) -> bool:
-    return _n(kw) in _n(text)
+def _any_match(parts: list, kw: str) -> bool:
+    """Whole-word match in any single item, skipping denied or past mentions."""
+    return any(is_asserted(p, kw) for p in parts)
 
 
-def _compute_urgency(all_text: str, red_flags: list) -> UrgencyScore:
+def _compute_urgency(all_text: list, red_flags: list) -> UrgencyScore:
     max_level = 1
     reasons = []
 
@@ -219,7 +223,7 @@ def _compute_urgency(all_text: str, red_flags: list) -> UrgencyScore:
 
 
 def _find_missing_info(
-    all_text: str,
+    all_text: list,
     recent_labs: list,
     clinical_findings: list,
     allergies: list,
@@ -229,7 +233,10 @@ def _find_missing_info(
 
     lab_text = " ".join(str(l) for l in recent_labs).lower()
     findings_text = " ".join(str(f) for f in clinical_findings).lower()
-    allergy_text = " ".join(str(a) for a in allergies).lower()
+
+    def _has(text: str, key: str) -> bool:
+        key = canonical(key.replace("_", " "))
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", canonical(text)))
 
     for trigger_kw, field_check, label in _CRITICAL_INFO_RULES:
         if not _any_match(all_text, trigger_kw):
@@ -239,9 +246,9 @@ def _find_missing_info(
         is_present = False
 
         if category == "recent_labs":
-            is_present = sub in lab_text or any(sub in str(l).lower() for l in recent_labs)
+            is_present = _has(lab_text, sub)
         elif category == "clinical_findings":
-            is_present = sub in findings_text
+            is_present = _has(findings_text, sub)
         elif category == "allergies":
             is_present = bool(allergies)
 
@@ -303,7 +310,7 @@ def run_clinical_decision_support(
         *[_to_str(l) for l in (recent_labs or [])],
         *[_to_str(f) for f in (clinical_findings or [])],
     ]
-    all_text = " ".join(p for p in all_parts if p)
+    all_text = [p for p in all_parts if p]
 
     urgency = _compute_urgency(all_text, red_flags or [])
     missing = _find_missing_info(all_text, recent_labs or [], clinical_findings or [], allergies or [])

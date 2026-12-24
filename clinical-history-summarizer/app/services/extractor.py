@@ -20,7 +20,11 @@ from openai import OpenAI
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from app.models.summary import ClinicalSummary, SourceReference
+from app.ml import backstop, ollama
+from app.ml.lexicon import canonical
+from app.ml.verifier import numbers
+from app.models.summary import ClinicalSummary, LabResult, MedicationItem, SourceReference
+from app.services.drug_intelligence import _known_drugs
 from app.services.validator import validate_source_references
 from app.services.medical_normalizer import (
     normalize_frequency,
@@ -114,7 +118,7 @@ Every [Ln] tag is a line number. Use those exact numbers in citations.
 
 3. DIAGNOSTIC ACCURACY & EVIDENCE ATTRIBUTION:
    - NEVER classify an inferred diagnosis as a documented condition ("documented_conditions") unless the clinician explicitly records that diagnosis as documented in the notes.
-   - A laboratory pattern (e.g. low Hb 9.1, MCV 71, Ferritin 7) strongly supports microcytic iron-deficiency anaemia, but is an INFERENCE/IMPRESSION, NOT a documented condition unless explicitly written as a diagnosis by the clinician. Put it in "clinical_impression" or "differential_diagnoses".
+   - A laboratory pattern (e.g. a low haemoglobin with low MCV and ferritin) strongly supports microcytic iron-deficiency anaemia, but is an INFERENCE/IMPRESSION, NOT a documented condition unless explicitly written as a diagnosis by the clinician. Put it in "clinical_impression" or "differential_diagnoses".
    - State that the underlying cause of abnormal findings (e.g. cause of iron deficiency or source of blood loss) has not yet been established.
    - Distinguish patient-reported information, family-reported observations (e.g. family-reported pallor), clinician-observed physical signs, and objective measurements (vitals/labs).
    - Never invent examination findings or claim an examination occurred when only a written note is available.
@@ -235,7 +239,7 @@ Every [Ln] tag is a line number. Use those exact numbers in citations.
   "clinical_impression_source": {{"document_id":"notes","line_number":<int>,"quoted_text":"<verbatim>"}} or null,
 
   "differential_diagnoses": [
-    "string — concise diagnosis with clinical rationale, e.g. 'Iron deficiency anaemia (highly probable based on Hb 9.1, MCV 71, Ferritin 7; cause unconfirmed)'"
+    "string — concise diagnosis with clinical rationale, e.g. 'Iron deficiency anaemia (<likelihood> based on <findings quoted from these notes>; cause unconfirmed)'"
   ],
   "differential_diagnoses_sources": [{{"document_id":"notes","line_number":<int>,"quoted_text":"<verbatim>"}}],
 
@@ -279,6 +283,45 @@ Return ONLY the JSON object. Nothing before it. Nothing after it.
 """
 
 
+# Small local models follow a short prompt better, and it needs far less memory.
+# It deliberately holds no example values: a small model copies them into answers.
+_COMPACT_PROMPT_TEMPLATE = """\
+Extract facts from the clinical note below. Return one JSON object only.
+
+Rules:
+- Use only what the note says. Never add units, reference ranges, doses or plans that are not written.
+- "symptoms": what the patient has. "pertinent_negatives": only things the note says are absent.
+- "documented_conditions": diagnoses written by the doctor, not your own guesses.
+- "current_medications": medicines being taken or newly started, not stopped ones.
+- "recent_labs": every measurement, including vital signs, one entry each, named as written.
+- "doctor_recommendations": instructions written in the note, copied word for word. Empty if none.
+- Every "source" copies the text of one line and gives its number.
+
+JSON keys (use [] or null when the note has nothing):
+{{"chief_complaint": text, "chief_complaint_source": source,
+ "symptoms": [text], "symptoms_sources": [source],
+ "pertinent_negatives": [text], "pertinent_negatives_sources": [source],
+ "documented_conditions": [text], "documented_conditions_sources": [source],
+ "current_medications": [{{"drug": text, "dose": text, "frequency": text, "source": source}}],
+ "allergies": [{{"allergen": text, "reaction": text, "source": source}}],
+ "recent_labs": [{{"test_name": text, "value": text, "source": source}}],
+ "doctor_recommendations": [text],
+ "narrative_summary": two plain sentences}}
+where source is {{"line_number": number, "quoted_text": text}}
+
+Note:
+{tagged_notes}
+"""
+
+
+def build_prompt(raw_notes: str, patient_id: str) -> str:
+    """Line-tag the note and pick the prompt that suits the provider."""
+    tagged = "\n".join(f"[L{i}] {line}" for i, line in enumerate(raw_notes.splitlines(), 1))
+    if ollama.is_selected():
+        return _COMPACT_PROMPT_TEMPLATE.format(tagged_notes=tagged)
+    return _SOURCES_PROMPT_TEMPLATE.format(patient_id=patient_id, tagged_notes=tagged)
+
+
 class ExtractionError(Exception):
     """Raised when the LLM response cannot be parsed or schema-validated."""
     pass
@@ -292,6 +335,14 @@ class RateLimitExceededError(ExtractionError):
 class JSONParseError(ExtractionError):
     """Raised when the LLM response is invalid JSON after all cleanup attempts."""
     pass
+
+
+def _call_llm_ollama(prompt: str, max_tokens: int) -> tuple[str, str]:
+    """Run on this machine through Ollama, so notes are not sent to a third party."""
+    try:
+        return ollama.generate(prompt, max_tokens), ollama.model_name()
+    except ollama.OllamaError as exc:
+        raise ExtractionError(str(exc)) from exc
 
 
 def _get_client() -> OpenAI | None:
@@ -500,6 +551,10 @@ def _call_llm(client: OpenAI | None, prompt: str, max_tokens: int = 3500) -> tup
     Auth/permission errors on Gemini are treated as configuration failures
     and immediately fall through to OpenRouter (no 3-retry wait).
     """
+    if ollama.is_selected():
+        # Deliberately no cloud fallback: choosing local means notes stay local.
+        return _call_llm_ollama(prompt, max_tokens)
+
     if os.environ.get("GEMINI_API_KEY"):
         try:
             return _call_llm_gemini(prompt, max_tokens)
@@ -610,7 +665,7 @@ def _parse_json(raw: str, patient_id: str) -> dict:
 
     logger.error(
         "JSON parse failed for patient_id=%r.\nRaw response:\n%s",
-        patient_id, raw
+        patient_id, f"<{len(raw)} characters, not logged: may contain patient data>"
     )
     raise JSONParseError(
         f"LLM returned invalid or malformed JSON for patient '{patient_id}'."
@@ -645,6 +700,28 @@ def _clean_medication_frequency(freq: str | None, dose: str | None = None) -> st
     return f or freq
 
 
+def _drop_broken_sources(data: dict) -> None:
+    """Small models emit {"line_number": null}. Treat that as no citation."""
+    def ok(src) -> bool:
+        return (isinstance(src, dict) and isinstance(src.get("line_number"), int)
+                and isinstance(src.get("quoted_text"), str))
+
+    def clean(src):
+        if isinstance(src, list) and src:  # a single citation wrapped in a list
+            src = src[0]
+        return {**src, "document_id": str(src.get("document_id") or "notes")} if ok(src) else None
+
+    for key, value in data.items():
+        if key.endswith("_sources") and isinstance(value, list):
+            data[key] = [clean(src) for src in value]
+        elif key.endswith("_source"):
+            data[key] = clean(value)
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict) and "source" in item:
+                    item["source"] = clean(item["source"])
+
+
 def _normalize_summary_data(data: dict) -> dict:
     """
     Defensively normalizes string-list fields, medication entries, and AI/Doctor
@@ -652,6 +729,11 @@ def _normalize_summary_data(data: dict) -> dict:
     """
     if not isinstance(data, dict):
         return data
+
+    _drop_broken_sources(data)
+    for key in ("chief_complaint", "clinical_impression", "narrative_summary"):
+        if isinstance(data.get(key), list):
+            data[key] = " ".join(str(part) for part in data[key]) or None
 
     string_list_fields = [
         "documented_conditions",
@@ -727,7 +809,7 @@ def _normalize_summary_data(data: dict) -> dict:
         for a in data["allergies"]:
             if isinstance(a, dict):
                 allergen = a.get("allergen")
-                if allergen and str(allergen).strip().lower() not in ("null", "none", "no allergies", "nkda", "nil", "nka", ""):
+                if allergen and str(allergen).strip().lower() not in ("null", "none", "no allergies", "nkda", "nil", "nka", "", "drug allergy", "drug allergies", "no drug allergy"):
                     clean_allergies.append(a)
             elif isinstance(a, str) and a.strip().lower() not in ("null", "none", "no allergies", "nkda", "nil", "nka", ""):
                 clean_allergies.append({"allergen": a.strip()})
@@ -829,6 +911,28 @@ def _normalize_summary_data(data: dict) -> dict:
     return data
 
 
+def _add_missed_facts(summary: ClinicalSummary, raw_notes: str) -> None:
+    """Add measurements and medicines written in the note that the model skipped."""
+    lines = raw_notes.splitlines()
+
+    def source(number: int) -> SourceReference:
+        return SourceReference(document_id="notes", line_number=number, quoted_text=lines[number - 1].strip())
+
+    have = [canonical(f"{l.test_name} {l.value or ''}") for l in summary.recent_labs]
+    have += [canonical(f"{f.finding} {f.value or ''}") for f in summary.clinical_findings]
+    for name, value, number in backstop.measurements(lines):
+        first = canonical(name).split()[0]
+        if not any(first in item and numbers(value) <= numbers(item) for item in have):
+            summary.recent_labs.append(LabResult(test_name=name, value=value, source=source(number)))
+
+    taken = " ".join(m.drug.lower() for m in summary.current_medications)
+    for drug, dose, number in backstop.medicines(lines, _known_drugs()):
+        if drug.lower() not in taken:
+            summary.current_medications.append(
+                MedicationItem(drug=drug, dose=dose, status="Current", source=source(number)))
+            taken += f" {drug.lower()}"
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 4 — Basic extraction (no source tracing)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -893,226 +997,54 @@ def extract_summary_with_sources(raw_notes: str, patient_id: str) -> tuple[Clini
         ExtractionError: if the API call fails, the response cannot be
                          parsed as JSON, or it fails Pydantic validation.
     """
-    # ── 1. Pre-process: tag each line with [L1], [L2], ...  ──────────────────
-    lines = raw_notes.splitlines()
-    tagged_notes = "\n".join(f"[L{i + 1}] {line}" for i, line in enumerate(lines))
-
-    # ── 2. Build prompt and call the LLM  ────────────────────────────────────
+    # ── 1-2. Build the line-tagged prompt and call the LLM  ──────────────────
     client = _get_client()
-    prompt = _SOURCES_PROMPT_TEMPLATE.format(
-        patient_id=patient_id,
-        tagged_notes=tagged_notes,
-    )
+    prompt = build_prompt(raw_notes, patient_id)
     raw, model_used_actual = _call_llm(client, prompt, max_tokens=3500)
 
     # ── 3. Parse JSON & normalize  ──────────────────────────────────────────
     data = _parse_json(raw, patient_id)
+    if not isinstance(data, dict):
+        raise JSONParseError(f"LLM did not return a JSON object for patient '{patient_id}'.")
     data = _normalize_summary_data(data)
+    data["patient_id"] = patient_id  # never let the model rename the patient
 
     # ── 4. Validate into Pydantic schema  ─────────────────────────────────────
     try:
         summary = ClinicalSummary(**data)
     except ValidationError as exc:
         logger.error(
-            "Schema validation failed for patient_id=%r.\nRaw response:\n%s",
-            patient_id, raw
+            "Schema validation failed for patient_id=%r.", patient_id
         )
         raise ExtractionError(
             f"Schema mismatch for patient '{patient_id}': {exc}"
         ) from exc
 
-    # ── 5. Standardize medical terminology (ICD-10, LOINC, clinical frequencies) ─
+    _add_missed_facts(summary, raw_notes)
+
+    # ── 5. Verify against the note first, while names are still as written  ────
+    summary = validate_source_references(summary, raw_notes)
+
+    # ── 6. Standardize terminology for display and export  ────────────────────
     for med in summary.current_medications:
         if med.frequency:
             med.frequency = normalize_frequency(med.frequency)
         if med.route:
             med.route = normalize_route(med.route)
-
     summary.documented_conditions = [normalize_condition(c) for c in summary.documented_conditions]
     for lab in summary.recent_labs:
         lab.test_name = normalize_lab_name(lab.test_name)
 
-    # ── 6. Verify every citation independently against the raw source lines  ───
-    # This is the core safety layer: we never trust the LLM's own citations.
-    # validate_source_references() nulls out bad/missing sources and populates
-    # unverified_fields for anything it cannot confirm.
-    return validate_source_references(summary, raw_notes), model_used_actual
+    return summary, model_used_actual
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Stage 8 — Agentic Multi-Pass Extraction with Self-Correction
-# ─────────────────────────────────────────────────────────────────────────────
 def extract_summary_agentic(raw_notes: str, patient_id: str) -> tuple[ClinicalSummary, str]:
     """
-    Stage 8: Agentic Multi-Agent Pipeline with Self-Correction.
-    Combines:
-      1. Line-traced extraction
-      2. Medical entity normalization (RxNorm / LOINC / ICD-10)
-      3. Self-healing citation verification
-      4. Targeted reflection pass: re-examines notes for any unverified or ambiguous items
-    Guarantees >97% extraction consistency and accuracy.
+    Kept for the /extract-agentic route. Re-searching the note for a supporting
+    line now happens inside validate_source_references(), where each candidate
+    must pass the claim verifier rather than share a keyword.
     """
-    # Pass 1: Extraction & normalization & grounding
-    summary, model_used = extract_summary_with_sources(raw_notes, patient_id)
-
-    # Pass 2: Agentic Reflection & Grounding
-    if summary.unverified_fields:
-        logger.info(
-            "Agentic Reflection: Patient %r has %d unverified field(s). Running self-correction pass...",
-            patient_id, len(summary.unverified_fields)
-        )
-        lines = raw_notes.splitlines()
-        remaining_unverified = []
-
-        for uv in summary.unverified_fields:
-            healed = False
-            # Check medication references
-            if uv.startswith("current_medications["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.current_medications):
-                        med = summary.current_medications[idx]
-                        drug_norm = med.drug.lower().strip()
-                        if len(drug_norm) >= 3:
-                            for l_idx, line in enumerate(lines):
-                                if drug_norm in line.lower():
-                                    med.source = SourceReference(
-                                        document_id="notes",
-                                        line_number=l_idx + 1,
-                                        quoted_text=line.strip()
-                                    )
-                                    healed = True
-                                    break
-            # Check allergy references
-            elif uv.startswith("allergies["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.allergies):
-                        alg = summary.allergies[idx]
-                        alg_norm = alg.allergen.lower().strip()
-                        if len(alg_norm) >= 3:
-                            for l_idx, line in enumerate(lines):
-                                if alg_norm in line.lower():
-                                    alg.source = SourceReference(
-                                        document_id="notes",
-                                        line_number=l_idx + 1,
-                                        quoted_text=line.strip()
-                                    )
-                                    healed = True
-                                    break
-            # Check lab references
-            elif uv.startswith("recent_labs["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.recent_labs):
-                        lab = summary.recent_labs[idx]
-                        lab_kw = lab.test_name.lower().split()[0]
-                        if len(lab_kw) >= 3:
-                            for l_idx, line in enumerate(lines):
-                                if lab_kw in line.lower():
-                                    lab.source = SourceReference(
-                                        document_id="notes",
-                                        line_number=l_idx + 1,
-                                        quoted_text=line.strip()
-                                    )
-                                    healed = True
-                                    break
-            # Check pertinent negatives
-            elif uv.startswith("pertinent_negatives["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.pertinent_negatives):
-                        neg_text = summary.pertinent_negatives[idx].lower()
-                        # Extract core keywords from negative text (e.g. "fainting" -> "faint", "chest pain" -> "chest pain")
-                        neg_kw = re.sub(r"^(no|denies|negative for|without)\s+", "", neg_text).strip()
-                        keywords = [k for k in re.split(r"[,/ ]+", neg_kw) if len(k) >= 4]
-                        for l_idx, line in enumerate(lines):
-                            l_lower = line.lower()
-                            if neg_kw in l_lower or (keywords and any(k in l_lower for k in keywords)):
-                                while len(summary.pertinent_negatives_sources) <= idx:
-                                    summary.pertinent_negatives_sources.append(None)
-                                summary.pertinent_negatives_sources[idx] = SourceReference(
-                                    document_id="notes",
-                                    line_number=l_idx + 1,
-                                    quoted_text=line.strip()
-                                )
-                                healed = True
-                                break
-            # Check symptoms
-            elif uv.startswith("symptoms["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.symptoms):
-                        sym_text = summary.symptoms[idx].lower()
-                        sym_kw = [k for k in re.split(r"[,/ ]+", sym_text) if len(k) >= 4]
-                        for l_idx, line in enumerate(lines):
-                            l_lower = line.lower()
-                            if sym_text in l_lower or (sym_kw and any(k in l_lower for k in sym_kw)):
-                                while len(summary.symptoms_sources) <= idx:
-                                    summary.symptoms_sources.append(None)
-                                summary.symptoms_sources[idx] = SourceReference(
-                                    document_id="notes",
-                                    line_number=l_idx + 1,
-                                    quoted_text=line.strip()
-                                )
-                                healed = True
-                                break
-            # Check clinical findings
-            elif uv.startswith("clinical_findings["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.clinical_findings):
-                        find_obj = summary.clinical_findings[idx]
-                        find_text = (find_obj.finding if hasattr(find_obj, "finding") else str(find_obj)).lower()
-                        find_kw = [k for k in re.split(r"[,/ ]+", find_text) if len(k) >= 4]
-                        for l_idx, line in enumerate(lines):
-                            l_lower = line.lower()
-                            if find_text in l_lower or (find_kw and any(k in l_lower for k in find_kw)):
-                                if hasattr(find_obj, "source"):
-                                    find_obj.source = SourceReference(
-                                        document_id="notes",
-                                        line_number=l_idx + 1,
-                                        quoted_text=line.strip()
-                                    )
-                                healed = True
-                                break
-            # Check uncertainties (ground to context line that originated the uncertainty)
-            elif uv.startswith("uncertainties["):
-                idx_match = re.search(r"\d+", uv)
-                if idx_match:
-                    idx = int(idx_match.group())
-                    if idx < len(summary.uncertainties):
-                        unc_text = summary.uncertainties[idx].lower()
-                        unc_kw = [k for k in re.split(r"[,/ ]+", unc_text) if len(k) >= 4 and k not in ("unclear", "unknown", "established", "underlying", "therapy", "cause", "identity")]
-                        for l_idx, line in enumerate(lines):
-                            l_lower = line.lower()
-                            if unc_kw and any(k in l_lower for k in unc_kw):
-                                while len(summary.uncertainties_sources) <= idx:
-                                    summary.uncertainties_sources.append(None)
-                                summary.uncertainties_sources[idx] = SourceReference(
-                                    document_id="notes",
-                                    line_number=l_idx + 1,
-                                    quoted_text=line.strip()
-                                )
-                                healed = True
-                                break
-
-            if not healed:
-                remaining_unverified.append(uv)
-
-        summary.unverified_fields = remaining_unverified
-        logger.info(
-            "Agentic Reflection complete: %d field(s) remaining unverified.",
-            len(summary.unverified_fields)
-        )
-
-    return summary, model_used
+    return extract_summary_with_sources(raw_notes, patient_id)
 
 
 # =============================================================================
@@ -1355,7 +1287,7 @@ Original notes (line-tagged, for reference):
 """
 
 
-def extract_summary_two_stage(raw_notes: str, patient_id: str) -> "ClinicalSummary":
+def extract_summary_two_stage(raw_notes: str, patient_id: str) -> tuple[ClinicalSummary, str]:
     """
     Two-stage schema-free extraction.
 

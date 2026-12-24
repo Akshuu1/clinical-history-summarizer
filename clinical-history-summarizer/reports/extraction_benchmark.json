@@ -1,0 +1,154 @@
+{
+  "model": {
+    "symptoms": {
+      "labelled": 16,
+      "predicted": 13,
+      "missed": 3,
+      "wrong": 0,
+      "recall": 0.8125,
+      "precision": 1.0,
+      "f1": 0.896551724137931
+    },
+    "negatives": {
+      "labelled": 8,
+      "predicted": 8,
+      "missed": 0,
+      "wrong": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "f1": 1.0
+    },
+    "medications": {
+      "labelled": 4,
+      "predicted": 4,
+      "missed": 0,
+      "wrong": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "f1": 1.0
+    },
+    "allergies": {
+      "labelled": 1,
+      "predicted": 1,
+      "missed": 0,
+      "wrong": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "f1": 1.0
+    },
+    "measurements": {
+      "labelled": 8,
+      "predicted": 11,
+      "missed": 0,
+      "wrong": 3,
+      "recall": 1.0,
+      "precision": 0.7272727272727273,
+      "f1": 0.8421052631578948
+    },
+    "conditions": {
+      "labelled": 1,
+      "predicted": 4,
+      "missed": 0,
+      "wrong": 3,
+      "recall": 1.0,
+      "precision": 0.25,
+      "f1": 0.4
+    },
+    "plan": {
+      "labelled": 10,
+      "predicted": 10,
+      "missed": 1,
+      "wrong": 1,
+      "recall": 0.9,
+      "precision": 0.9,
+      "f1": 0.9
+    },
+    "all": {
+      "labelled": 48,
+      "predicted": 51,
+      "missed": 4,
+      "wrong": 7,
+      "recall": 0.9166666666666666,
+      "precision": 0.8627450980392157,
+      "f1": 0.888888888888889
+    }
+  },
+  "notes_scored": 6,
+  "notes_without_reply": [],
+  "unusable_replies": [],
+  "mean_seconds_per_note": 19.3,
+  "verified": {
+    "symptoms": {
+      "labelled": 16,
+      "predicted": 12,
+      "missed": 4,
+      "wrong": 0,
+      "recall": 0.75,
+      "precision": 1.0,
+      "f1": 0.8571428571428571
+    },
+    "negatives": {
+      "labelled": 8,
+      "predicted": 8,
+      "missed": 0,
+      "wrong": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "f1": 1.0
+    },
+    "medications": {
+      "labelled": 4,
+      "predicted": 3,
+      "missed": 1,
+      "wrong": 0,
+      "recall": 0.75,
+      "precision": 1.0,
+      "f1": 0.8571428571428571
+    },
+    "allergies": {
+      "labelled": 1,
+      "predicted": 1,
+      "missed": 0,
+      "wrong": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "f1": 1.0
+    },
+    "measurements": {
+      "labelled": 8,
+      "predicted": 10,
+      "missed": 0,
+      "wrong": 2,
+      "recall": 1.0,
+      "precision": 0.8,
+      "f1": 0.888888888888889
+    },
+    "conditions": {
+      "labelled": 1,
+      "predicted": 2,
+      "missed": 0,
+      "wrong": 1,
+      "recall": 1.0,
+      "precision": 0.5,
+      "f1": 0.6666666666666666
+    },
+    "plan": {
+      "labelled": 10,
+      "predicted": 10,
+      "missed": 1,
+      "wrong": 1,
+      "recall": 0.9,
+      "precision": 0.9,
+      "f1": 0.9
+    },
+    "all": {
+      "labelled": 48,
+      "predicted": 46,
+      "missed": 6,
+      "wrong": 4,
+      "recall": 0.875,
+      "precision": 0.9130434782608695,
+      "f1": 0.8936170212765957
+    }
+  }
+}

@@ -1,0 +1,40 @@
+supported	fact	chest pain	Complains of chest pain on exertion.
+contradicted	fact	severe chest pain	No chest pain today
+contradicted	fact	fever	No recent fever, cough or weight loss.
+contradicted	fact	weight loss	No recent fever, cough or weight loss.
+supported	negative	no fever	No recent fever, cough or weight loss.
+supported	negative	no chest pain	Denies chest pain.
+contradicted	negative	no cough	Dry cough for two weeks.
+unsupported	fact	metastatic cancer	Hb 9.1 g/dL
+unsupported	fact	latex allergy	Pt well
+supported	fact	Hemoglobin (Hb) 9.1 g/dL	Hb 9.1 g/dL
+unsupported	fact	Hemoglobin (Hb) 19.1 g/dL	Hb 9.1 g/dL
+supported	fact	MCV 71 fL	MCV 71 fL
+unsupported	fact	Ferritin 70 ng/mL	Ferritin 7 ng/mL
+supported	fact	Heart Rate 102 /min	Pulse 102/min
+supported	fact	Blood Pressure 128/78 mmHg	BP 128/78 mmHg
+supported	fact	breathlessness while climbing stairs	Gets breathless while climbing stairs to the 2nd floor
+supported	fact	dizziness on standing	he sometimes feels dizzy when getting up quickly or standing
+supported	fact	fatigue	feeling very tired for the last 3-4 months
+contradicted	fact	syncope	No fainting. No chest pain.
+supported	medication	Pantoprazole 40 mg	Pantoprazole 40 mg once daily
+unsupported	medication	Pantoprazole 80 mg	Pantoprazole 40 mg once daily
+contradicted	medication	Warfarin 5 mg	Warfarin 5 mg was stopped last year
+contradicted	medication	Aspirin	He is not on aspirin.
+supported	medication	Ibuprofen	Takes ibuprofen during periods.
+supported	medication	oral iron	Started oral iron.
+unsupported	medication	Metformin 500 mg	Takes ibuprofen during periods.
+supported	allergy	Penicillin	Allergic to penicillin, causes rash.
+contradicted	allergy	drug allergy	No drug allergies.
+contradicted	fact	diabetes	Mother has diabetes.
+supported	history	diabetes	Mother has diabetes.
+supported	history	asthma	History of asthma in childhood.
+contradicted	fact	hypertension	Family history of hypertension.
+unsupported	fact	pneumonia	Possible pneumonia, await X-ray.
+supported	fact	possible pneumonia	Possible pneumonia, await X-ray.
+unsupported	fact	myocardial infarction	Complains of chest pain on exertion.
+supported	fact	pallor	wife has noticed he looks "pale" recently
+contradicted	fact	palpitations	Negative for palpitations.
+supported	fact	headache	headaches sometimes
+unsupported	fact	gastrointestinal bleeding	Platelets 438
+contradicted	fact	malaria	Malaria test came back negative.

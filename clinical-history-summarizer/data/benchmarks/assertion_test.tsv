@@ -1,0 +1,36 @@
+present	Today he mentions [breathlessness] while climbing stairs.
+present	[Vomiting] twice since last night.
+present	Currently using [pantoprazole] 40 mg daily.
+present	Exam shows [pallor].
+present	Without medication her [blood pressure] stays high.
+present	He denies smoking but admits to [alcohol] use.
+present	Itching and rash with [sulfa] drugs.
+present	Worsening [back pain], not relieved by rest.
+present	[Diabetes] for 10 years, on treatment.
+present	Not sleeping well because of [cough].
+absent	Negative for [palpitations].
+absent	She does not have [diarrhoea].
+absent	Without any [shortness of breath].
+absent	[Rash] not seen.
+absent	Never had a [seizure].
+absent	No complaints of [burning urination].
+absent	Chest clear, no [wheeze].
+absent	[Malaria] test came back negative.
+absent	He is not on [aspirin].
+absent	Neither nausea nor [abdominal pain].
+possible	This could be [dengue].
+possible	Query [appendicitis].
+possible	Likely [viral fever], await reports.
+possible	Differential includes [gastritis].
+possible	Cannot exclude [fracture].
+possible	May have [migraine].
+historical	Past history of [tuberculosis], treated.
+historical	Stopped taking [amlodipine] two months back.
+historical	[Appendectomy] done in 2015.
+historical	Used to have [ulcers].
+historical	[Atorvastatin] discontinued due to muscle ache.
+historical	Earlier episode of [chest pain] last year, resolved.
+family	Sister was diagnosed with [thyroid disease].
+family	[Cancer] in maternal grandmother.
+family	Parents both have [high cholesterol].
+family	Brother suffers from [epilepsy].

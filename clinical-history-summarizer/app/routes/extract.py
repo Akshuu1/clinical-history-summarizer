@@ -93,45 +93,13 @@ class StoredSummaryResponse(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _compute_stats(summary: ClinicalSummary) -> SummaryStats:
-    """
-    Count total extractable, citable fields vs. verified vs. unverified.
-
-    Citable facts:
-      chief_complaint (1 if present) + active_problems + current_medications
-      + recent_labs + allergies
-
-    pending_items and raw_extra_fields are excluded (no citations tracked).
-    """
-    total = 0
-    if summary.chief_complaint is not None:
-        total += 1
-    if summary.clinical_impression is not None:
-        total += 1
-    total += len(summary.documented_conditions)
-    total += len(summary.symptoms)
-    total += len(summary.clinical_findings)
-    total += len(summary.pertinent_negatives)
-    total += len(summary.risk_factors)
-    total += len(summary.differential_diagnoses)
-    total += len(summary.red_flags)
-    total += len(summary.uncertainties)
-    total += len(summary.current_medications)
-    total += len(summary.recent_labs)
-    total += len(summary.allergies)
-
-    unverified = len(summary.unverified_fields)
-    if unverified > total:
-        logger.warning(
-            "unverified_fields count (%d) exceeds total extracted "
-            "fields (%d) for patient=%r — possible field name mismatch "
-            "in validator. unverified_fields: %s",
-            unverified, total,
-            summary.patient_id, summary.unverified_fields,
-        )
+    """Count factual claims by verdict. AI inferences are not counted as facts."""
+    statuses = [v["status"] for v in summary.verification.values() if v["status"] != "inference"]
+    verified = statuses.count("supported")
     return SummaryStats(
-        total_fields_extracted=total,
-        verified_count=total - unverified,
-        unverified_count=unverified,
+        total_fields_extracted=len(statuses),
+        verified_count=verified,
+        unverified_count=len(statuses) - verified,
         missing_count=len(summary.missing_fields),
     )
 
@@ -430,7 +398,7 @@ async def upload_prescription_endpoint(
 
 @router.post(
     "/extract-agentic",
-    summary="[Stage 8] Agentic High-Precision Extraction with Self-Correction (>97% accuracy)",
+    summary="Cited extraction with claim verification",
     tags=["Extraction"],
     response_model=ExtractResponse,
 )
@@ -440,13 +408,8 @@ def extract_agentic(
     db: Session = Depends(get_db),
 ) -> ExtractResponse:
     """
-    Stage 8: Multi-agent self-correcting clinical extraction pipeline.
-    Combines:
-      - Line-traced extraction
-      - LOINC & ICD-10 medical terminology normalization
-      - Intelligent evidence grounding
-      - Self-correction reflection pass for zero false unverified fields
-      - Rule-based drug intelligence and CTAS urgency triage
+    Traced extraction with claim verification.
+    Same pipeline as /extract; kept so existing clients keep working.
     """
     try:
         summary, model_used_actual = extract_summary_agentic(

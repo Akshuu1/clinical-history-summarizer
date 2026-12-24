@@ -7,7 +7,7 @@ Standardizes clinical entities extracted from free-text notes:
   - Laboratory test LOINC-aligned naming and unit formatting
   - Diagnostic abbreviation mapping (e.g. "T2DM", "HTN", "CKD")
 
-Improves cross-hospital interoperability and extraction consistency (>97%).
+Unrecognised text is returned unchanged.
 """
 
 from __future__ import annotations
@@ -104,7 +104,9 @@ _CONDITION_MAP = {
 _LAB_MAP = {
     "trop i": "Troponin-I",
     "trop t": "Troponin-T",
-    "troponin": "Troponin-I",
+    "troponin": "Troponin",
+    "troponin t": "Troponin-T",
+    "troponin i": "Troponin-I",
     "hs-ctni": "High-Sensitivity Troponin-I",
     "ecg": "Electrocardiogram (ECG)",
     "ekg": "Electrocardiogram (ECG)",
@@ -127,6 +129,25 @@ _LAB_MAP = {
 }
 
 
+_EXTRA_FREQUENCIES = {
+    "1 time daily": "Once daily",
+    "2 times daily": "Twice daily",
+    "3 times daily": "Three times daily",
+    "4 times daily": "Four times daily",
+    "once a day": "Once daily",
+    "twice a day": "Twice daily",
+    "thrice daily": "Three times daily",
+    "once a week": "Once weekly",
+    "once a month": "Once monthly",
+    "twice weekly": "Twice weekly",
+    "twice a week": "Twice weekly",
+    "every other day": "Every other day",
+    "alternate days": "Every other day",
+}
+_FREQUENCY_MAP.update(_EXTRA_FREQUENCIES)
+FREQUENCY_NAMES = frozenset(_FREQUENCY_MAP.values())
+
+
 def normalize_frequency(freq: Optional[str]) -> Optional[str]:
     """Normalize medication dosing frequency to standardized clinical text."""
     if not freq:
@@ -135,12 +156,21 @@ def normalize_frequency(freq: Optional[str]) -> Optional[str]:
     clean = re.sub(r"\s+", " ", clean)
     if clean in _FREQUENCY_MAP:
         return _FREQUENCY_MAP[clean]
-    # Check if keyword is inside phrase (e.g. "take 1 tablet bd")
-    for kw, std in _FREQUENCY_MAP.items():
+
+    # Longest phrase first, so "3 times daily" is not read as plain "daily".
+    found = []
+    for kw in sorted(_FREQUENCY_MAP, key=len, reverse=True):
         pattern = r"\b" + re.escape(kw) + r"\b"
         if re.search(pattern, clean):
-            return std
-    return freq.strip()
+            found.append(_FREQUENCY_MAP[kw])
+            clean = re.sub(pattern, " ", clean)
+    if not found:
+        return freq.strip()
+    as_needed = [f for f in found if f.startswith("As needed")]
+    regular = [f for f in found if not f.startswith("As needed")]
+    if as_needed and regular:
+        return f"{regular[0]}, as needed"
+    return found[0]
 
 
 def normalize_route(route: Optional[str]) -> Optional[str]:
@@ -179,10 +209,5 @@ def normalize_lab_name(test_name: str) -> str:
         return test_name
     clean = re.sub(r"[\:\-\_]", " ", test_name.lower()).strip()
     clean = re.sub(r"\s+", " ", clean)
-    if clean in _LAB_MAP:
-        return _LAB_MAP[clean]
-    for kw, std in _LAB_MAP.items():
-        pattern = r"\b" + re.escape(kw) + r"\b"
-        if re.search(pattern, clean):
-            return std
-    return test_name.strip()
+    # Exact names only: "Vitamin K" is not potassium.
+    return _LAB_MAP.get(clean, test_name.strip())

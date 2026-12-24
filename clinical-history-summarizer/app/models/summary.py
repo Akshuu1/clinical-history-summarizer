@@ -121,18 +121,18 @@ class ClinicalSummary(BaseModel):
     chief_complaint_source: Optional[SourceReference] = None
 
     documented_conditions: List[str] = []
-    documented_conditions_sources: List[SourceReference] = []
+    documented_conditions_sources: List[Optional[SourceReference]] = []
 
     symptoms: List[str] = []
-    symptoms_sources: List[SourceReference] = []
+    symptoms_sources: List[Optional[SourceReference]] = []
 
     clinical_findings: List[ClinicalFinding] = []
 
     pertinent_negatives: List[str] = []
-    pertinent_negatives_sources: List[SourceReference] = []
+    pertinent_negatives_sources: List[Optional[SourceReference]] = []
 
     risk_factors: List[str] = []
-    risk_factors_sources: List[SourceReference] = []
+    risk_factors_sources: List[Optional[SourceReference]] = []
 
     current_medications: List[MedicationItem] = []
     allergies: List[AllergyItem] = []
@@ -142,15 +142,21 @@ class ClinicalSummary(BaseModel):
     clinical_impression_source: Optional[SourceReference] = None
 
     differential_diagnoses: List[str] = []
-    differential_diagnoses_sources: List[SourceReference] = []
+    differential_diagnoses_sources: List[Optional[SourceReference]] = []
 
     pending_items: List[str] = []
     
     red_flags: List[str] = []
-    red_flags_sources: List[SourceReference] = []
+    red_flags_sources: List[Optional[SourceReference]] = []
 
     uncertainties: List[str] = []
-    uncertainties_sources: List[SourceReference] = []
+    uncertainties_sources: List[Optional[SourceReference]] = []
+
+    verification: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    """
+    Verdict per extracted item, keyed like unverified_fields. status is one of
+    supported | contradicted | unsupported | inference (AI reasoning, not a fact).
+    """
 
     unverified_fields: List[str] = []
     """

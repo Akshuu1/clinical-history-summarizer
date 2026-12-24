@@ -9,6 +9,7 @@ Extracts high-fidelity clinical text from ANY uploaded prescription:
 
 import io
 import re
+import uuid
 import base64
 import logging
 from typing import Optional
@@ -16,6 +17,8 @@ import pypdf
 from openai import OpenAI
 import os
 from dotenv import load_dotenv
+
+from app.ml import ollama
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -43,16 +46,6 @@ def _transcribe_image_with_vision(image_bytes: bytes, mime_type: str = "image/pn
     """
     Transcribe a prescription or medical document image verbatim using Multimodal Vision LLM.
     """
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-    if not api_key:
-        raise RuntimeError("OPENROUTER_API_KEY is required to transcribe prescription images.")
-
-    b64_img = base64.b64encode(image_bytes).decode("utf-8")
-    client = OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=api_key,
-    )
-
     prompt = (
         "You are an expert clinical medical transcriptionist. "
         "Transcribe all text, numbers, dates, patient details, clinical symptoms, "
@@ -61,6 +54,19 @@ def _transcribe_image_with_vision(image_bytes: bytes, mime_type: str = "image/pn
         "Format line-by-line so each medical entry is unambiguous. "
         "Do NOT invent or infer unwritten information. "
         "Output ONLY the transcribed clinical text — no introductory or concluding chatter."
+    )
+
+    if ollama.is_selected():
+        return ollama.generate(prompt, 2000, images=[base64.b64encode(image_bytes).decode()], json_mode=False)
+
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        raise RuntimeError("OPENROUTER_API_KEY is required to transcribe prescription images.")
+
+    b64_img = base64.b64encode(image_bytes).decode("utf-8")
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=api_key,
     )
 
     last_error = None
@@ -93,22 +99,13 @@ def _transcribe_image_with_vision(image_bytes: bytes, mime_type: str = "image/pn
     raise RuntimeError(f"All vision models failed to transcribe prescription image: {last_error}")
 
 
-def _detect_patient_id(text: str, filename: str) -> Optional[str]:
-    """Attempt to extract patient ID or name from transcribed text or filename."""
-    # Check for Pt: or Patient ID: patterns
-    match = re.search(r"(?:Pt|Patient|PID|ID|MRN)\s*[:#\-]?\s*([A-Za-z0-9_\-]+)", text, re.IGNORECASE)
-    if match:
-        candidate = match.group(1).strip()
-        if len(candidate) >= 2 and candidate.isalnum():
-            return candidate.upper()
-
-    # Fallback to sanitized filename
-    base = re.sub(r"\.[^.]+$", "", filename)
-    clean_base = re.sub(r"[^A-Za-z0-9_\-]", "_", base).strip("_")
-    if clean_base:
-        return clean_base[:20].upper()
-
-    return None
+def _detect_patient_id(text: str) -> Optional[str]:
+    """Only accept an explicitly labelled ID. A guess could merge two patients."""
+    match = re.search(
+        r"\b(?:patient\s*id|pt\s*id|pid|mrn|uhid)\b\s*(?:no\.?)?\s*[:#\-]?\s*([A-Za-z0-9_\-]*\d[A-Za-z0-9_\-]*)",
+        text, re.IGNORECASE,
+    )
+    return match.group(1).upper() if match else None
 
 
 def extract_text_from_prescription(
@@ -160,5 +157,5 @@ def extract_text_from_prescription(
     if not extracted_text:
         raise ValueError(f"Could not extract any clinical text from '{filename}'.")
 
-    suggested_patient_id = _detect_patient_id(extracted_text, filename) or "PT-NEW"
+    suggested_patient_id = _detect_patient_id(extracted_text) or f"PT-{uuid.uuid4().hex[:8].upper()}"
     return extracted_text, suggested_patient_id

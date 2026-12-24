@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app.ml.context import is_asserted
+
 # ── Drug-Drug Interaction Database ───────────────────────────────────────────
 _DDI = [
     ("warfarin","aspirin","HIGH","Warfarin + Aspirin: Major bleeding risk. Both inhibit clotting."),
@@ -152,6 +154,7 @@ class DrugIntelligenceReport:
     high_severity_count: int = 0
     moderate_severity_count: int = 0
     is_safe_profile: bool = True
+    unchecked_drugs: list = field(default_factory=list)  # not in the rule tables
 
     def to_dict(self):
         return {
@@ -162,7 +165,45 @@ class DrugIntelligenceReport:
             "high_severity_count": self.high_severity_count,
             "moderate_severity_count": self.moderate_severity_count,
             "is_safe_profile": self.is_safe_profile,
+            "unchecked_drugs": self.unchecked_drugs,
         }
+
+
+# ── Brand names and drug classes ─────────────────────────────────────────────
+# Deliberately small. Drugs outside it are reported as unchecked, never as safe.
+_BRANDS = {
+    "brufen": "ibuprofen", "advil": "ibuprofen", "nurofen": "ibuprofen", "combiflam": "ibuprofen",
+    "voveran": "diclofenac", "voltaren": "diclofenac", "naprosyn": "naproxen",
+    "ecosprin": "aspirin", "disprin": "aspirin", "coumadin": "warfarin",
+    "crocin": "paracetamol", "dolo": "paracetamol", "calpol": "paracetamol", "acetaminophen": "paracetamol",
+    "augmentin": "co-amoxiclav", "mox": "amoxicillin", "glycomet": "metformin",
+    "pantocid": "pantoprazole", "cardace": "ramipril", "lipitor": "atorvastatin", "zocor": "simvastatin",
+}
+_CLASSES = {
+    "nsaid": ["ibuprofen", "diclofenac", "naproxen", "indomethacin", "ketorolac", "aceclofenac", "etoricoxib"],
+    "penicillin": ["penicillin", "amoxicillin", "ampicillin", "co-amoxiclav", "flucloxacillin", "piperacillin", "cloxacillin"],
+    "statins": ["atorvastatin", "simvastatin", "rosuvastatin", "pravastatin"],
+    "corticosteroids": ["prednisolone", "prednisone", "dexamethasone", "hydrocortisone", "methylprednisolone"],
+}
+
+
+def _names(drug: str) -> str:
+    """The written name plus its generic and class names, for matching."""
+    text = _n(drug)
+    generics = [g for b, g in _BRANDS.items() if _match(text, b)]
+    full = " ".join([text, *generics])
+    classes = [c for c, members in _CLASSES.items() if any(_match(full, m) for m in members)]
+    return " ".join([full, *classes])
+
+
+def _known_drugs() -> set[str]:
+    known = set(_DOSE_RANGES) | set(_BRANDS.values())
+    for a, b, *_ in _DDI:
+        known |= {a, b}
+    known |= {row[1] for row in _ALLERGY_CROSS} | {row[1] for row in _CI}
+    for members in _CLASSES.values():
+        known |= set(members)
+    return known - {"alcohol"} - set(_CLASSES)
 
 
 def _n(t: str) -> str:
@@ -177,20 +218,26 @@ def _match(name: str, kw: str) -> bool:
     return bool(re.search(pattern, name_c))
 
 def _extract_mg(dose_str: str) -> Optional[float]:
-    m = re.search(r"(\d+(?:\.\d+)?)\s*mg", dose_str or "", re.IGNORECASE)
-    return float(m.group(1)) if m else None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g)\b", (dose_str or "").replace(",", ""), re.IGNORECASE)
+    if not m:
+        return None
+    return float(m.group(1)) * {"mcg": 0.001, "µg": 0.001, "mg": 1, "g": 1000}[m.group(2).lower()]
 
 
 def analyse_drug_safety(medications: list, allergies: list, conditions: list) -> DrugIntelligenceReport:
     report = DrugIntelligenceReport()
-    drug_names = [m.get("drug","") for m in medications if m.get("drug")]
+    # Stopped medicines cannot interact with anything.
+    active = [m for m in medications if (m.get("status") or "").lower() != "discontinued"]
+    drug_names = [m.get("drug","") for m in active if m.get("drug")]
+    known = _known_drugs()
+    report.unchecked_drugs = [d for d in drug_names if not any(_match(_names(d), k) for k in known)]
     allergen_names = [a.get("allergen","") for a in allergies if a.get("allergen")]
 
     # 1. Drug-Drug Interactions
     seen = set()
     for da, db, sev, exp in _DDI:
-        for d1 in [d for d in drug_names if _match(d, da)]:
-            for d2 in [d for d in drug_names if _match(d, db)]:
+        for d1 in [d for d in drug_names if _match(_names(d), da)]:
+            for d2 in [d for d in drug_names if _match(_names(d), db)]:
                 if d1.strip().lower() == d2.strip().lower():
                     continue
                 key = frozenset({d1.lower(), d2.lower()})
@@ -202,19 +249,34 @@ def analyse_drug_safety(medications: list, allergies: list, conditions: list) ->
 
 
     # 2. Allergy Cross-Reactivity
-    for alg_kw, drg_kw, exp, sev in _ALLERGY_CROSS:
-        for alg in [a for a in allergen_names if _match(a, alg_kw)]:
-            for drg in [d for d in drug_names if _match(d, drg_kw)]:
-                report.allergy_conflicts.append(AllergyConflictAlert(alg, drg, exp, sev))
-                if sev == "HIGH": report.high_severity_count += 1; report.is_safe_profile = False
-                else: report.moderate_severity_count += 1
+    flagged = set()
+
+    def _flag(alg, drg, exp, sev):
+        if (alg, drg) in flagged:
+            return
+        flagged.add((alg, drg))
+        report.allergy_conflicts.append(AllergyConflictAlert(alg, drg, exp, sev))
+        if sev == "HIGH": report.high_severity_count += 1; report.is_safe_profile = False
+        else: report.moderate_severity_count += 1
+
+    for alg in allergen_names:
+        # "Penicillins" and "NSAIDs" must match the singular rule names.
+        forms = f"{_names(alg)} {_names(re.sub(r's\b', '', _n(alg)))}"
+        for alg_kw, drg_kw, exp, sev in _ALLERGY_CROSS:
+            if _match(forms, alg_kw):
+                for drg in [d for d in drug_names if _match(_names(d), drg_kw)]:
+                    _flag(alg, drg, exp, sev)
+        # Same drug, or same class, as the recorded allergen.
+        for drg in drug_names:
+            direct = _match(_names(drg), re.sub(r"s$", "", _n(alg))) or _match(forms, _n(drg))
+            if direct:
+                _flag(alg, drg, f"{drg} matches the recorded {alg} allergy.", "HIGH")
 
     # 3. Contraindications
-    cond_text = " ".join(conditions)
     seen_ci = set()
     for cond_kw, drg_kw, sev, exp in _CI:
-        if _n(cond_kw) not in _n(cond_text): continue
-        for drg in [d for d in drug_names if _match(d, drg_kw)]:
+        if not any(is_asserted(c, cond_kw) for c in conditions): continue
+        for drg in [d for d in drug_names if _match(_names(d), drg_kw)]:
             key = (cond_kw, drg.lower())
             if key in seen_ci: continue
             seen_ci.add(key)
@@ -223,12 +285,12 @@ def analyse_drug_safety(medications: list, allergies: list, conditions: list) ->
             else: report.moderate_severity_count += 1
 
     # 4. Dose Plausibility
-    for med in medications:
+    for med in active:
         name = med.get("drug","")
         dose_s = med.get("dose","") or ""
         if not name or not dose_s: continue
         for db_name,(mn,mx,unit,note) in _DOSE_RANGES.items():
-            if not _match(name, db_name): continue
+            if not _match(_names(name), db_name): continue
             val = _extract_mg(dose_s)
             if val is None: break
             if val > mx*2:

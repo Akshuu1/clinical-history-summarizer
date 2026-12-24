@@ -35,7 +35,7 @@ def export_summary_to_fhir_r4(summary: ClinicalSummary) -> Dict[str, Any]:
     # 1. FHIR Patient Resource
     patient_resource = {
         "resourceType": "Patient",
-        "id": summary.patient_id or "patient-unknown",
+        "id": (summary.patient_id or "patient-unknown").replace("_", "-")[:64],
         "identifier": [
             {
                 "system": "urn:ietf:rfc:3986",
@@ -98,9 +98,13 @@ def export_summary_to_fhir_r4(summary: ClinicalSummary) -> Dict[str, Any]:
     # 3. FHIR MedicationStatement Resources
     for idx, med in enumerate(summary.current_medications):
         med_id = f"medication-{idx + 1}"
-        med_status = "active"
-        if med.status and med.status.lower() in ("stopped", "held", "historical"):
-            med_status = "stopped"
+        med_status = {
+            "discontinued": "stopped",
+            "stopped": "stopped",
+            "historical": "stopped",
+            "held": "on-hold",
+            "unclear": "unknown",
+        }.get((med.status or "").lower(), "active")
 
         med_resource = {
             "resourceType": "MedicationStatement",

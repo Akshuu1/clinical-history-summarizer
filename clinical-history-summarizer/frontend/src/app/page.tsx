@@ -41,7 +41,7 @@ import {
   ClipboardList
 } from "lucide-react";
 
-const API_URL = "http://localhost:8000";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export default function Home() {
   // Input State
@@ -64,7 +64,6 @@ export default function Home() {
   const [activeQuotedText, setActiveQuotedText] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [agenticMode, setAgenticMode] = useState(true);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -138,8 +137,7 @@ export default function Home() {
     setResult(null);
 
     try {
-      const endpoint = agenticMode ? `${API_URL}/extract-agentic` : `${API_URL}/extract`;
-      const res = await fetch(endpoint, {
+      const res = await fetch(`${API_URL}/extract`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -322,15 +320,22 @@ export default function Home() {
 
   const renderUnverifiedBadge = (fieldKey: string) => {
     if (!result) return null;
-    const isUnv = (result.summary.unverified_fields || []).includes(fieldKey);
-    if (!isUnv) return null;
+    const verdict = result.summary.verification?.[fieldKey];
+    const flagged = (result.summary.unverified_fields || []).includes(fieldKey);
+    if (!flagged && verdict?.status !== "inference") return null;
+
+    const [label, tone] =
+      verdict?.status === "contradicted" ? ["Contradicts note", "border-rose-500/60 bg-rose-500/20 text-rose-300"]
+      : verdict?.status === "inference" ? ["AI inference", "border-indigo-500/40 bg-indigo-500/10 text-indigo-300"]
+      : ["Needs check", "border-amber-500/40 bg-amber-500/10 text-amber-300"];
+
     return (
-      <span 
-        className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border border-rose-500/40 bg-rose-500/10 text-rose-400"
-        title="Unverified against source line"
+      <span
+        className={`ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${tone}`}
+        title={verdict?.reason || "Unverified against source line"}
       >
         <AlertTriangle size={11} className="stroke-[2.5]" />
-        Verify
+        {label}
       </span>
     );
   };
@@ -339,7 +344,7 @@ export default function Home() {
     if (!result?.drug_intelligence) return null;
     const di = result.drug_intelligence;
     const hasAlerts = (di.high_severity_count || 0) > 0 || (di.moderate_severity_count || 0) > 0;
-    if (!hasAlerts && !di.dose_alerts?.length && !di.contraindications?.length && !di.allergy_conflicts?.length) return null;
+    if (!hasAlerts && !di.dose_alerts?.length && !di.contraindications?.length && !di.allergy_conflicts?.length && !di.unchecked_drugs?.length) return null;
 
     return (
       <div className="glass-card p-6 md:p-8 space-y-5 border-rose-500/25 bg-rose-950/10">
@@ -370,6 +375,11 @@ export default function Home() {
         </div>
 
         <div className="space-y-3 pt-1">
+          {di.unchecked_drugs?.length > 0 && (
+            <p className="text-xs text-amber-300">
+              Not covered by the safety rules, check manually: {di.unchecked_drugs.join(", ")}
+            </p>
+          )}
           {di.drug_interactions?.map((ddi: any, i: number) => (
             <div key={i} className={`p-4 rounded-xl border ${ddi.severity === "HIGH" ? "border-rose-500/40 bg-rose-500/5" : "border-amber-500/40 bg-amber-500/5"}`}>
               <div className="flex items-center gap-2 mb-1.5 flex-wrap">
@@ -572,7 +582,7 @@ export default function Home() {
               </span>
             </div>
             <p className="text-xs text-zinc-400">
-              Deterministic Citation Grounding &bull; Strict Doctor vs AI Plan Separation
+              Claims Checked Against Your Notes &bull; Strict Doctor vs AI Plan Separation
             </p>
           </div>
         </div>
@@ -827,24 +837,6 @@ export default function Home() {
                 </div>
               )}
               
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${agenticMode ? "bg-indigo-400" : "bg-zinc-600"}`} />
-                  <span className="text-zinc-300 font-medium">Multi-Pass Self-Correction</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAgenticMode(prev => !prev)}
-                  className={`px-2 py-0.5 rounded text-[10px] uppercase font-mono font-medium border transition-all cursor-pointer ${
-                    agenticMode 
-                      ? "bg-indigo-600/20 text-indigo-300 border-indigo-500/40"
-                      : "bg-zinc-800 text-zinc-400 border-zinc-700"
-                  }`}
-                >
-                  {agenticMode ? "Enabled" : "Off"}
-                </button>
-              </div>
-
               <button 
                 onClick={handleExtract}
                 disabled={isLoading}
@@ -931,7 +923,7 @@ export default function Home() {
                   <div className="glass-card p-4 flex items-center justify-between">
                     <div>
                       <div className="text-xl font-semibold text-emerald-400">{result.summary_stats.verified_count}</div>
-                      <div className="text-[11px] text-zinc-400">Verified Citations</div>
+                      <div className="text-[11px] text-zinc-400">Claims Supported by Note</div>
                     </div>
                     <CheckCircle2 size={18} className="text-emerald-400" />
                   </div>
@@ -1012,7 +1004,7 @@ export default function Home() {
                             <h3 className="text-base font-semibold text-white">
                               Patient Health Summary
                             </h3>
-                            <p className="text-xs text-zinc-400">Written in plain language for you and your family</p>
+                            <p className="text-xs text-zinc-400">Written by AI and not checked line by line. Confirm with your doctor.</p>
                           </div>
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-zinc-700 bg-zinc-800/80 text-zinc-300">
@@ -1598,7 +1590,10 @@ export default function Home() {
                                 </div>
                                 <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between">
                                   <span className="text-zinc-500">Source:</span>
-                                  {renderCitationBadge(m.source)}
+                                  <div className="flex items-center gap-2">
+                                    {renderUnverifiedBadge(`current_medications[${i}]`)}
+                                    {renderCitationBadge(m.source)}
+                                  </div>
                                 </div>
                               </div>
                             ))}
@@ -1649,6 +1644,9 @@ export default function Home() {
 
         </div>
 
+        <p className="mt-6 text-center text-[11px] text-zinc-500">
+          Prototype for synthetic data. AI output can be wrong and is not medical advice.
+        </p>
       </main>
 
     </div>

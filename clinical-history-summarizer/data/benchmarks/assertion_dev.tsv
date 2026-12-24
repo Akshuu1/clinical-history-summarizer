@@ -1,0 +1,28 @@
+present	Complains of [chest pain] since morning.
+present	She has [dizziness] on standing.
+present	Reports [headache] most evenings.
+present	Takes [ibuprofen] during periods.
+present	Known case of [hypertension].
+present	No fever but has a [cough] for a week.
+present	Allergic to [penicillin].
+present	[Fatigue] worse over 3 months.
+absent	Denies [chest pain].
+absent	No [fever], cough or weight loss.
+absent	No fever, cough or [weight loss].
+absent	[Syncope]: nil.
+absent	There is no evidence of [anaemia].
+absent	Patient has not had any [fainting].
+absent	[Pneumonia] was ruled out.
+absent	No known drug [allergies].
+possible	Possible [pneumonia] on the right side.
+possible	? [hypothyroidism]
+possible	Need to rule out [tuberculosis].
+possible	Features suggestive of [iron deficiency].
+possible	[Asthma] is suspected.
+historical	History of [asthma] in childhood.
+historical	[Warfarin] was stopped last year.
+historical	Previously on [metformin], now discontinued.
+historical	Had [jaundice] 5 years ago.
+family	Mother has [diabetes].
+family	Family history of [hypertension].
+family	His father died of a [stroke].
