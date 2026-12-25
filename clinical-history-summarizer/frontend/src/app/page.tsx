@@ -40,8 +40,7 @@ import {
   Compass,
   ClipboardList
 } from "lucide-react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { apiFetch, signOut } from "./auth";
 
 export default function Home() {
   // Input State
@@ -93,7 +92,7 @@ export default function Home() {
         formData.append("patient_id", patientId.trim());
       }
 
-      const res = await fetch(`${API_URL}/upload-prescription`, {
+      const res = await apiFetch(`/upload-prescription`, {
         method: "POST",
         body: formData,
       });
@@ -137,7 +136,7 @@ export default function Home() {
     setResult(null);
 
     try {
-      const res = await fetch(`${API_URL}/extract`, {
+      const res = await apiFetch(`/extract`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -232,7 +231,7 @@ export default function Home() {
   const handleExportFHIR = async () => {
     if (!result?.summary?.patient_id) return;
     try {
-      const res = await fetch(`${API_URL}/summary/${result.summary.patient_id}/fhir`);
+      const res = await apiFetch(`/summary/${result.summary.patient_id}/fhir`);
       if (!res.ok) throw new Error("Failed to export FHIR");
       const fhirData = await res.json();
       const blob = new Blob([JSON.stringify(fhirData, null, 2)], { type: "application/json" });
@@ -612,6 +611,13 @@ export default function Home() {
               Clinical Workstation
             </button>
           </div>
+
+          <button
+            onClick={signOut}
+            className="px-3.5 py-2 rounded-xl border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-white cursor-pointer print:hidden"
+          >
+            Sign out
+          </button>
 
           {result && (
             <button 

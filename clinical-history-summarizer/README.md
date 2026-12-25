@@ -4,7 +4,8 @@ Turns free-text clinical notes into a structured summary, and then **checks ever
 extracted claim against the note** instead of trusting the language model.
 
 > Prototype for synthetic data only. Not a medical device and not medical advice.
-> There is no authentication, so do not expose it to a network with real data.
+> It has a single shared password and no user accounts or audit trail, so do not
+> put real patient data in it.
 
 ## How it works
 
@@ -27,12 +28,22 @@ contradicted.
 
 ```bash
 make setup
-cp .env.example .env    # choose a model provider and set DATABASE_URL
+cp .env.example .env    # set APP_PASSWORD, DATABASE_URL and a model provider
 .venv/bin/alembic upgrade head
 make run-all            # API on :8000, UI on :3000
 ```
 
 To keep notes on your machine, set `LLM_PROVIDER=ollama` in `.env`.
+
+## Sign in and CORS
+
+Both interfaces ask for `APP_PASSWORD`. The API refuses all clinical requests
+until it is set. Sign-ins last 8 hours, and five wrong passwords lock that address
+out for 5 minutes. Set `AUTH_SECRET` to keep people signed in across restarts.
+
+Only the origins in `ALLOWED_ORIGINS` (default `http://localhost:3000`) may call
+the API from a browser. When deploying, set it to the frontend's address, build
+the frontend with `NEXT_PUBLIC_API_URL`, and serve both over HTTPS.
 
 ## Measure it
 

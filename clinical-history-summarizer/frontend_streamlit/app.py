@@ -17,6 +17,7 @@ Run:
 import html as html_lib
 import json
 import os
+import uuid
 import pathlib
 
 import requests
@@ -32,6 +33,21 @@ st.set_page_config(
     page_icon="🏥",
     layout="wide",
 )
+
+# ── Sign in ────────────────────────────────────────────────────────────────────
+if "token" not in st.session_state:
+    with st.form("login"):
+        password = st.text_input("Password", type="password")
+        if st.form_submit_button("Sign in"):
+            try:
+                r = requests.post(f"{API_BASE}/auth/login", json={"password": password}, timeout=10)
+                if r.status_code == 200:
+                    st.session_state["token"] = r.json()["token"]
+                    st.rerun()
+                st.error(r.json().get("detail", "Sign in failed."))
+            except (requests.RequestException, ValueError):
+                st.error(f"Backend unreachable at {API_BASE}")
+    st.stop()
 
 # ── Styling ────────────────────────────────────────────────────────────────────
 st.markdown("""
@@ -233,10 +249,14 @@ if extract_btn:
         try:
             resp = requests.post(
                 f"{API_BASE}/extract",
-                json={"patient_id": patient_id, "raw_notes": notes_input},
+                json={"patient_id": patient_id.strip() or f"PT-{uuid.uuid4().hex[:8]}", "raw_notes": notes_input},
                 params={"mode": mode},
+                headers={"Authorization": f"Bearer {st.session_state['token']}"},
                 timeout=120,
             )
+            if resp.status_code == 401:  # session expired
+                del st.session_state["token"]
+                st.rerun()
             resp.raise_for_status()
             data = resp.json()
         except requests.HTTPError as e:
