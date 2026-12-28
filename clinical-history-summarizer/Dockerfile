@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini ./
 COPY app/ app/
 COPY migrations/ migrations/
-COPY --from=web /web/out/ public/
+COPY --from=web /web/out/ web/
 RUN useradd --system app
 USER app
 EXPOSE 8000

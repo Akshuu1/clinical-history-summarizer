@@ -61,6 +61,18 @@ clinical-history-summarizer/
 
 ## Deploy
 
+### Vercel
+
+1. Import the repository and set **Root Directory** to `clinical-history-summarizer`.
+2. Add a Postgres database (for example Neon, from the Vercel Marketplace), which
+   sets `DATABASE_URL`.
+3. Add `APP_PASSWORD` and `OPENROUTER_API_KEY`, then deploy.
+
+Uploads are limited to 4.5 MB there, and the wrong-password lockout is counted per
+server instance, so use a long password.
+
+### Render
+
 The repository includes a Render Blueprint ([render.yaml](render.yaml)).
 
 1. Press **Deploy to Render** above and sign in.

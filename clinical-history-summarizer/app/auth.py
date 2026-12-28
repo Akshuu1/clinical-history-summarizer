@@ -38,9 +38,17 @@ def _password() -> str:
     return password
 
 
+def _fallback_secret() -> bytes:
+    # Serverless hosts run many short-lived instances, which must agree on a key.
+    # The database address holds a password, so derive one from it there.
+    if os.environ.get("VERCEL"):
+        return hashlib.sha256(("token:" + os.environ.get("DATABASE_URL", "")).encode()).digest()
+    return _random_secret
+
+
 def _sign(expires: int) -> str:
     # The password is part of the key, so changing it ends existing sessions.
-    secret = os.environ.get("AUTH_SECRET", "").encode() or _random_secret
+    secret = os.environ.get("AUTH_SECRET", "").encode() or _fallback_secret()
     return hmac.new(secret, f"{expires}:{_password()}".encode(), hashlib.sha256).hexdigest()
 
 
@@ -65,7 +73,7 @@ class LoginRequest(BaseModel):
 def _client_address(request: Request) -> str:
     # Behind a hosting proxy every request comes from the proxy's own address.
     forwarded = request.headers.get("x-forwarded-for", "")
-    if os.environ.get("TRUST_PROXY") and forwarded:
+    if (os.environ.get("TRUST_PROXY") or os.environ.get("VERCEL")) and forwarded:
         return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
 

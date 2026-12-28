@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +13,7 @@ from app.routes.extract import router as extract_router
 
 load_dotenv()
 
-PRODUCTION = os.environ.get("APP_ENV") == "production"
+PRODUCTION = os.environ.get("APP_ENV") == "production" or bool(os.environ.get("VERCEL"))
 MAX_BODY_BYTES = 6 * 1024 * 1024
 
 app = FastAPI(
@@ -78,7 +79,7 @@ def ready():
         return JSONResponse({"status": "database unavailable"}, status_code=503)
     return {"status": "ready"}
 
-# Mount the modern frontend static files at the root
-# Ensure the public directory exists
-os.makedirs("public", exist_ok=True)
-app.mount("/", StaticFiles(directory="public", html=True), name="public")
+# The built web app, present in deployments. Mounted last so API routes win.
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
