@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -68,6 +70,22 @@ class ApiTests(unittest.TestCase):
         files = {"file": ("big.txt", b"a" * (5 * 1024 * 1024 + 1), "text/plain")}
         response = self.client.post("/upload-prescription", headers=self.headers, files=files)
         self.assertEqual(response.status_code, 413)
+
+    def test_app_starts_without_a_database_and_says_so(self):
+        code = (
+            "from fastapi.testclient import TestClient\n"
+            "from app.db import database\nfrom app.main import app\n"
+            "c = TestClient(app)\n"
+            "assert c.get('/health').status_code == 200\n"
+            "assert c.get('/ready').status_code == 503\n"
+            "try:\n    next(database.get_db())\n"
+            "except Exception as e:\n    assert 'DATABASE_URL' in e.detail\n"
+            "else:\n    raise AssertionError('no error')\n"
+        )
+        # A fresh process, with an empty value that .env cannot override.
+        done = subprocess.run([sys.executable, "-c", code], env={**os.environ, "DATABASE_URL": ""},
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_security_headers_and_readiness(self):
         self.assertEqual(self.client.get("/health").headers["X-Content-Type-Options"], "nosniff")

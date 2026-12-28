@@ -7,19 +7,17 @@ from __future__ import annotations
 
 import os
 import re
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 from dotenv import load_dotenv
 
 load_dotenv()
 
-DATABASE_URL: str | None = os.environ.get("DATABASE_URL")
-if not DATABASE_URL:
-    raise ValueError(
-        "DATABASE_URL environment variable is not set. "
-        "Add it to your .env file or your deployment environment "
-        "variables before starting the application."
-    )
+# Missing configuration must not stop the app from starting: the web page and
+# /ready still need to load and say what is wrong.
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+
 # Hosts hand out postgres:// or postgresql://; use the psycopg2 driver for both.
 DATABASE_URL = re.sub(r"^postgres(ql)?://", "postgresql+psycopg2://", DATABASE_URL)
 
@@ -30,7 +28,7 @@ engine = create_engine(
     pool_pre_ping=True,     # detect stale connections
     hide_parameters=True,   # keep note text out of error messages and logs
     **_pool,
-)
+) if DATABASE_URL else None
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -42,6 +40,8 @@ class Base(DeclarativeBase):
 
 def get_db():
     """FastAPI dependency — yields a DB session and closes it after the request."""
+    if engine is None:
+        raise HTTPException(503, "No database is configured. Set DATABASE_URL on the server.")
     db = SessionLocal()
     try:
         yield db
