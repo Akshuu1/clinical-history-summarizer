@@ -2,18 +2,26 @@ import os
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+from sqlalchemy import text
 
 from app.auth import require_auth, router as auth_router
+from app.db.database import engine
 from app.routes.extract import router as extract_router
 
 load_dotenv()
 
+PRODUCTION = os.environ.get("APP_ENV") == "production"
+MAX_BODY_BYTES = 6 * 1024 * 1024
+
 app = FastAPI(
     title="Clinical History Summarizer",
     description="AI-powered structured extraction from clinical notes.",
-    version="0.1.0",
+    version="1.0.0",
+    docs_url=None if PRODUCTION else "/docs",
+    redoc_url=None,
+    openapi_url=None if PRODUCTION else "/openapi.json",
 )
 
 # Only these web origins may call the API from a browser (comma separated).
@@ -32,6 +40,25 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
+
+
+@app.middleware("http")
+async def limits_and_headers(request, call_next):
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_BODY_BYTES:
+        return JSONResponse({"detail": "Request is too large."}, status_code=413)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if PRODUCTION:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    # Clinical data must never be cached.
+    if request.url.path.startswith(("/extract", "/summary", "/upload", "/auth")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.include_router(auth_router)
 # Every clinical endpoint needs a signed-in user.
 app.include_router(extract_router, dependencies=[Depends(require_auth)])
@@ -39,6 +66,17 @@ app.include_router(extract_router, dependencies=[Depends(require_auth)])
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    """Healthy only if the database answers."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse({"status": "database unavailable"}, status_code=503)
+    return {"status": "ready"}
 
 # Mount the modern frontend static files at the root
 # Ensure the public directory exists

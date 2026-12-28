@@ -33,11 +33,8 @@ from app.db import models  # noqa: F401 — registers all ORM models
 target_metadata = Base.metadata
 
 # Override the sqlalchemy.url from alembic.ini with DATABASE_URL env var if set
-_db_url = os.environ.get("DATABASE_URL", "postgresql+psycopg2://BADMSOH@localhost:5432/clinical_summarizer")
-# Always ensure psycopg2 dialect
-if _db_url.startswith("postgresql://") and "+psycopg2" not in _db_url:
-    _db_url = _db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
-config.set_main_option("sqlalchemy.url", _db_url)
+_db_url = os.environ.get("DATABASE_URL", "")
+config.set_main_option("sqlalchemy.url", _db_url.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

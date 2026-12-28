@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 // The token lives in sessionStorage, so closing the tab signs you out.
 const KEY = "chs_token";

@@ -29,7 +29,7 @@ class LoginTests(unittest.TestCase):
         return self.client.get("/summary/PT-none/fhir", headers=headers).status_code
 
     def test_every_clinical_route_needs_a_token(self):
-        open_paths = {"/health", "/auth/login"}
+        open_paths = {"/health", "/ready", "/auth/login"}
         for path, methods in app.openapi()["paths"].items():
             if path in open_paths:
                 continue

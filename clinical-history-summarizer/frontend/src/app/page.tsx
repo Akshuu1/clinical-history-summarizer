@@ -1010,7 +1010,7 @@ export default function Home() {
                             <h3 className="text-base font-semibold text-white">
                               Patient Health Summary
                             </h3>
-                            <p className="text-xs text-zinc-400">Written by AI and not checked line by line. Confirm with your doctor.</p>
+                            <p className="text-xs text-zinc-400">Built only from items found in your note. It may be incomplete; confirm with your doctor.</p>
                           </div>
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-zinc-700 bg-zinc-800/80 text-zinc-300">
@@ -1019,7 +1019,7 @@ export default function Home() {
                       </div>
 
                       <div className="text-sm leading-relaxed text-zinc-200 font-normal space-y-3 pt-1">
-                        <p>{result.summary.narrative_summary}</p>
+                        <p className="whitespace-pre-line">{result.summary.narrative_summary}</p>
                       </div>
                     </div>
 

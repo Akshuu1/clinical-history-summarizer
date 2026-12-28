@@ -1,26 +1,25 @@
+# Render Blueprint: one web service (API + web app) and one Postgres database.
 services:
   - type: web
-    name: clinical-summarizer-api
-    runtime: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    name: clinical-summarizer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./clinical-history-summarizer/Dockerfile
+    dockerContext: ./clinical-history-summarizer
+    healthCheckPath: /ready
     envVars:
       - key: DATABASE_URL
         fromDatabase:
           name: clinical-summarizer-db
           property: connectionString
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GEMINI_MODEL
-        value: gemini-2.0-flash
       - key: APP_PASSWORD
         sync: false
       - key: AUTH_SECRET
         generateValue: true
-      - key: ALLOWED_ORIGINS
+      - key: OPENROUTER_API_KEY
         sync: false
-      - key: APP_ENV
-        value: production
+      - key: TRUST_PROXY
+        value: "1"
 
 databases:
   - name: clinical-summarizer-db

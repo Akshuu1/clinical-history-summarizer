@@ -21,6 +21,7 @@ from app.ml.lexicon import canonical
 from app.ml.verifier import Verdict, is_written_in, numbers, verify_claim
 from app.models.summary import ClinicalSummary, SourceReference
 from app.services.medical_normalizer import FREQUENCY_NAMES, normalize_frequency
+from app.services.narrative import compose_summary
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -224,6 +225,8 @@ def validate_source_references(
     s.doctor_recommendations = plan
 
     s.unverified_fields = list(dict.fromkeys(unverified))
+    # Replaces whatever prose the model wrote.
+    s.narrative_summary = compose_summary(s)
     return detect_missing_fields(s)
 
 

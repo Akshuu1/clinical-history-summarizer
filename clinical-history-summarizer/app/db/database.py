@@ -6,6 +6,7 @@ Reads DATABASE_URL from environment (via .env / pydantic-settings).
 from __future__ import annotations
 
 import os
+import re
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 from dotenv import load_dotenv
@@ -19,15 +20,16 @@ if not DATABASE_URL:
         "Add it to your .env file or your deployment environment "
         "variables before starting the application."
     )
-# Ensure we use psycopg2 (not psycopg3) — normalize the URL scheme
-if DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_URL:
-    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+# Hosts hand out postgres:// or postgresql://; use the psycopg2 driver for both.
+DATABASE_URL = re.sub(r"^postgres(ql)?://", "postgresql+psycopg2://", DATABASE_URL)
 
+# SQLite (for trying the app without Postgres) has no connection pool settings.
+_pool = {} if DATABASE_URL.startswith("sqlite") else {"pool_size": 5, "max_overflow": 10}
 engine = create_engine(
     DATABASE_URL,
-    pool_pre_ping=True,   # detect stale connections
-    pool_size=5,
-    max_overflow=10,
+    pool_pre_ping=True,     # detect stale connections
+    hide_parameters=True,   # keep note text out of error messages and logs
+    **_pool,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

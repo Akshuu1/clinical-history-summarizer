@@ -1,7 +1,6 @@
 """
 API routes for the extraction pipeline.
 
-  POST /extract-raw        — Stage 4: basic extraction, no citations, no DB.
   POST /extract            — Stage 5+6: cited + validated + stored.
                              ?mode=clinical (default) | ?mode=patient
                              patient mode adds `patient_friendly_summary` to response.
@@ -20,7 +19,6 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.db import crud
 from app.services.extractor import (
-    extract_summary_raw,
     extract_summary_with_sources,
     extract_summary_two_stage,
     extract_summary_agentic,
@@ -38,6 +36,8 @@ from app.models.summary import ClinicalSummary
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -163,33 +163,8 @@ def _persist(
         return db_row.id
     except Exception as exc:
         db.rollback()
-        logger.error("DB write failed for patient=%r: %s", patient_id, exc)
-        raise HTTPException(status_code=500, detail=f"Storage failed: {exc}")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Stage 4 — Basic extraction (no tracing, no DB)
-# ─────────────────────────────────────────────────────────────────────────────
-
-@router.post(
-    "/extract-raw",
-    summary="[Stage 4] Extract structured fields — no citations, no storage",
-    tags=["Extraction"],
-)
-def extract_raw(request: ExtractRequest) -> dict:
-    """Stage 4: plain dict response, no source tracing, no DB writes."""
-    try:
-        result, _ = extract_summary_raw(
-            raw_notes=request.raw_notes,
-            patient_id=request.patient_id,
-        )
-        return result
-    except RateLimitExceededError as exc:
-        raise HTTPException(status_code=429, detail=str(exc))
-    except JSONParseError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    except ExtractionError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        logger.error("DB write failed for patient=%r: %s", patient_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not store the summary.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -366,7 +341,9 @@ async def upload_prescription_endpoint(
     Returns the extracted text and detected patient ID ready for extraction.
     """
     try:
-        content = await file.read()
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File is larger than 5 MB.")
         if not content:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
@@ -382,13 +359,15 @@ async def upload_prescription_endpoint(
             "patient_id": patient_id or detected_patient_id or "PT-NEW",
             "status": "ready",
         }
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
-        logger.error("Failed to process uploaded prescription: %s", exc)
+        logger.error("Failed to process uploaded prescription: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502,
-            detail=f"Could not transcribe prescription file: {exc}"
+            detail="Could not transcribe the file."
         )
 
 

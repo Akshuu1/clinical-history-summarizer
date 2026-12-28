@@ -116,11 +116,11 @@ class Verification(unittest.TestCase):
             s, _ = extractor.extract_summary_with_sources("Dry cough", "PT-1")
         self.assertEqual(s.chief_complaint_source.line_number, 1)
 
-    def test_summary_returned_as_a_list_is_joined(self):
-        reply = '{"narrative_summary": ["One.", "Two."]}'
+    def test_text_returned_as_a_list_is_joined(self):
+        reply = '{"clinical_impression": ["One.", "Two."]}'
         with mock.patch.object(extractor, "_call_llm", return_value=(reply, "fake")):
             s, _ = extractor.extract_summary_with_sources("Dry cough", "PT-1")
-        self.assertEqual(s.narrative_summary, "One. Two.")
+        self.assertEqual(s.clinical_impression, "One. Two.")
 
     def test_model_cannot_rename_the_patient(self):
         with mock.patch.object(extractor, "_call_llm", return_value=('{"patient_id":"other"}', "fake")):

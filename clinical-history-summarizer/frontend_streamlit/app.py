@@ -317,7 +317,7 @@ if extract_btn:
             st.markdown(
                 f'<div style="background:#0d2137; border-left: 4px solid #42a5f5; '
                 f'padding: 14px 18px; border-radius: 6px; font-size: 0.97em; line-height: 1.7">'
-                f'{html_lib.escape(data["patient_friendly_summary"])}'
+                f'{html_lib.escape(data["patient_friendly_summary"]).replace(chr(10), "<br>")}'
                 f'</div>',
                 unsafe_allow_html=True,
             )

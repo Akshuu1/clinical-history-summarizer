@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 TOKEN_SECONDS = 8 * 60 * 60
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 5 * 60
+MAX_TOTAL_FAILURES = 50  # backstop if client addresses are faked
 
 _random_secret = secrets.token_bytes(32)
 _failures: dict[str, list[float]] = {}  # per process, keyed by client address
@@ -61,13 +62,22 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=200)
 
 
+def _client_address(request: Request) -> str:
+    # Behind a hosting proxy every request comes from the proxy's own address.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if os.environ.get("TRUST_PROXY") and forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/login")
 def login(body: LoginRequest, request: Request) -> dict:
     password = _password()
-    client = request.client.host if request.client else "unknown"
+    client = _client_address(request)
     now = time.time()
+    total = sum(1 for times in _failures.values() for t in times if now - t < LOCKOUT_SECONDS)
     recent = [t for t in _failures.get(client, []) if now - t < LOCKOUT_SECONDS]
-    if len(recent) >= MAX_FAILURES:
+    if len(recent) >= MAX_FAILURES or total >= MAX_TOTAL_FAILURES:
         raise HTTPException(429, "Too many wrong passwords. Try again in a few minutes.")
     if not hmac.compare_digest(body.password.encode(), password.encode()):
         _failures[client] = recent + [now]
